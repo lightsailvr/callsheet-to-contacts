@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local secrets — never commit your API key
+.env
+*.key
+
+# Sample / scratch PDFs you might drop in while testing
+*.pdf
+!docs/sample-callsheet.pdf
+
+# macOS
+.DS_Store
