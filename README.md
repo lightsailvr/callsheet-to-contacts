@@ -6,7 +6,8 @@ automatically grouped by the job you worked on together.
 Point it at a call sheet, and it will:
 
 1. Read the PDF and extract every name, role, phone, and email.
-2. Parse the messy layout into structured data using the Claude API.
+2. Parse the messy layout into structured data using a local, OpenAI-compatible
+   LLM (e.g. Qwen via llama.cpp) — no data leaves your network.
 3. Match each person against your existing Apple Contacts.
 4. **Merge** new info into people you already know (you work with the same
    crew a lot) instead of creating duplicates.
@@ -21,9 +22,25 @@ would do. Nothing is written to your address book until you pass `--commit`.
 
 - **macOS** — writing to Contacts uses AppleScript, which is Mac-only.
 - **Python 3.9+** (ships with macOS).
-- **An Anthropic API key** — set as `ANTHROPIC_API_KEY`.
+- **A reachable LLM server** — an OpenAI-compatible `/v1/chat/completions`
+  endpoint (llama.cpp, vLLM, Ollama, LM Studio, ...). Defaults to a local server
+  at `http://localhost:8080/v1`; set `LLM_BASE_URL` to point at a remote or
+  Tailscale host. The server's API key goes in `LLM_API_KEY`; `setup.sh` prompts
+  for both.
 - **`pdftotext`** (recommended) via `brew install poppler`.
   Falls back to `PyPDF2` (`pip3 install PyPDF2`) if `pdftotext` is absent.
+  (`.txt` call sheets need neither.)
+
+### Configuring the LLM backend
+
+All three are environment variables with sensible defaults — override only if
+your server differs:
+
+| Variable       | Default                              | Purpose                          |
+| -------------- | ------------------------------------ | -------------------------------- |
+| `LLM_BASE_URL` | `http://localhost:8080/v1`           | OpenAI-compatible base URL       |
+| `LLM_MODEL`    | `Qwen3.6-35B-A3B-Q8_0.gguf`          | model id the server advertises   |
+| `LLM_API_KEY`  | _(none)_                             | bearer token for the server      |
 
 ---
 
@@ -35,22 +52,41 @@ cd callsheet-to-contacts
 bash setup.sh
 ```
 
-`setup.sh` copies the tool to `~/.callsheet-contacts/`, checks dependencies,
-and creates an `import-callsheet` helper command.
-
-Add your API key to your shell profile:
+`setup.sh` copies the tool to `~/.callsheet-contacts/`, checks dependencies
+(offering to `brew install poppler`), **prompts once for your `LLM_API_KEY`**
+and saves it to `~/.zshrc`, bundles a dummy call sheet, and runs a live LLM
+check. Reload your shell afterward so the key is available:
 
 ```bash
-echo 'export ANTHROPIC_API_KEY="sk-ant-..."' >> ~/.zshrc
 source ~/.zshrc
 ```
 
-### Grant Contacts permission (one time)
+---
 
-Run the self-test. It only **reads** your contacts and exits:
+## Verify it works (before touching your contacts)
+
+**1. Check the LLM backend** — sends a built-in sample call sheet. No PDF, no
+PDF toolchain, no Contacts access:
 
 ```bash
-python3 ~/.callsheet-contacts/callsheet_contacts.py --self-test dummy.pdf
+python3 ~/.callsheet-contacts/callsheet_contacts.py --check-llm
+```
+
+You should see structured JSON and `OK — the LLM returned valid JSON ...`.
+
+**2. Dry-run on the bundled dummy sheet** — runs the whole pipeline but writes
+nothing:
+
+```bash
+python3 ~/.callsheet-contacts/callsheet_contacts.py ~/.callsheet-contacts/docs/sample-callsheet.txt
+# or the PDF (needs poppler):
+python3 ~/.callsheet-contacts/callsheet_contacts.py ~/.callsheet-contacts/docs/sample-callsheet.pdf
+```
+
+**3. Grant Contacts permission** — the self-test only **reads** and exits:
+
+```bash
+python3 ~/.callsheet-contacts/callsheet_contacts.py --self-test
 ```
 
 macOS will prompt to let your terminal control Contacts. Approve it. You'll
@@ -81,19 +117,21 @@ python3 ~/.callsheet-contacts/callsheet_contacts.py callsheet.pdf --commit
 python3 ~/.callsheet-contacts/callsheet_contacts.py callsheet.pdf --job "Acme S2 Reshoots" --commit
 ```
 
-### Make it tappable (Quick Action)
+### Right-click a PDF (Finder Quick Action)
 
-1. Open **Shortcuts** → new shortcut.
-2. Set it to **Receive PDFs from Quick Actions**.
-3. Add a **Run Shell Script** action:
-   `$HOME/.callsheet-contacts/import-callsheet "$1"`
-4. Enable **Use as Quick Action** and **Finder**.
+`setup.sh` offers to install a Finder Quick Action. Once installed, right-click
+any PDF → **Quick Actions** → **Add Callsheet to Contacts**. It opens Terminal
+running the importer, so you still get the dry-run plan and the
+safe-by-default confirmation before anything is written.
 
-Now right-click any call-sheet PDF → **Quick Actions** → your shortcut.
+The action lives at
+`~/Library/Services/Add Callsheet to Contacts.workflow`. If it doesn't show up
+right away, enable it under **System Settings → Keyboard → Keyboard Shortcuts →
+Services → Files and Folders** (or **Privacy & Security → Extensions →
+Finder**). To remove it, just delete that `.workflow` bundle.
 
-> Note: Shortcuts can't show the interactive confirmation prompt. For a true
-> one-tap flow, point the Quick Action at the script with `--commit` once you
-> trust it, or keep using Terminal when you want the per-match prompts.
+> The first time you trigger it, macOS will ask permission for the action to
+> control Terminal — approve it once.
 
 ---
 
@@ -136,8 +174,11 @@ It never overwrites or deletes existing data.
 
 ```
 callsheet-to-contacts/
-├── callsheet_contacts.py   # the tool
-├── setup.sh                # one-time installer + wrapper command
+├── callsheet_contacts.py       # the tool
+├── setup.sh                    # one-time installer + wrapper command
+├── docs/
+│   ├── sample-callsheet.txt    # dummy sheet for testing (no poppler needed)
+│   └── sample-callsheet.pdf    # dummy sheet as a real PDF
 ├── README.md
 ├── LICENSE
 └── .gitignore

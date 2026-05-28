@@ -12,5 +12,8 @@ venv/
 *.pdf
 !docs/sample-callsheet.pdf
 
+# Local-only project notes for Claude Code (not published)
+CLAUDE.md
+
 # macOS
 .DS_Store
